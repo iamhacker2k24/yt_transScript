@@ -3,6 +3,7 @@ import cors from 'cors';
 import dotenv from 'dotenv';
 import { uploadYouTubeToPinecone } from './uploadVectorDb/uploadToPinecone.js';
 import { askYouTubeQuestion } from './useraskQues/askQuestion.js';
+import { deletePineconeIndex, touchPineconeActivity } from './config/pineCone.js';
 
 dotenv.config();
 
@@ -26,6 +27,8 @@ app.post('/api/upload', async (req, res) => {
     }
 
     const result = await uploadYouTubeToPinecone(yt_url);
+    // Upload ke baad 1 hour ka inactivity auto-delete timer start kar rahe hain
+    touchPineconeActivity(yt_url);
     res.json(result);
   } catch (error) {
     console.error('Upload error:', error);
@@ -42,9 +45,27 @@ app.post('/api/ask', async (req, res) => {
     }
 
     const result = await askYouTubeQuestion(yt_url, question, topK);
+    // Har question ke baad 1 hour ka timer reset kar rahe hain (taaki active user ka DB delete na ho)
+    touchPineconeActivity(yt_url);
     res.json({ success: true, ...result });
   } catch (error) {
     console.error('Ask error:', error);
+    res.status(500).json({ error: error.message });
+  }
+});
+
+// Step 3: Jab user ki saari queries khatam ho jayein, tab us video ka Pinecone DB delete karne ke liye
+app.delete('/api/delete', async (req, res) => {
+  try {
+    const { yt_url } = req.body;
+    if (!yt_url) {
+      return res.status(400).json({ error: 'yt_url is required' });
+    }
+
+    const result = await deletePineconeIndex(yt_url);
+    res.json(result);
+  } catch (error) {
+    console.error('Delete index error:', error);
     res.status(500).json({ error: error.message });
   }
 });
